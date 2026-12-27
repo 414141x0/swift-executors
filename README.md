@@ -13,7 +13,7 @@ Executors.limit = 6             // how many may run at once
 
 Embedded Swift comes with a concurrency library that was built without threads. Whatever is written to run in parallel runs one after the other there, and with threads of one's own it crashes, as all of them share one "current task".
 
-`Tools/runtime.sh` builds that library once more, with threads, from the sources of the very version of the compiler. With this package linked in place of `libswift_ConcurrencyDefaultExecutor.a`, tasks run on all cores, `Task.sleep` waits without a thread, and the main actor belongs to the main thread. No call is needed for that. `Tools/audit.sh` shows how to compile and link such a program, and runs one.
+`Tools/runtime.sh` builds that library once more, with threads, from the sources of the very version of the compiler. With this package linked in place of `libswift_ConcurrencyDefaultExecutor.a`, tasks run on all cores, `Task.sleep` waits without a thread, and the main actor belongs to the main thread. No call is needed for that. `Mutex`, which the toolchain leaves out of `Synchronization` there, is back as well. `Tools/audit.sh` shows how to compile and link such a program, and runs one.
 
 ## How it works
 

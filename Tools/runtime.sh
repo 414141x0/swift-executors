@@ -1,19 +1,20 @@
 #!/bin/zsh
 # Builds what Embedded Swift needs to use more than one thread. The toolchain has a concurrency library for it, but one that was built without threads:
 # its locks do nothing, and all threads would share one "current task". This builds it once more, with threads, from the sources of the very version
-# of the compiler, and its module with the main actor, which Swift 6.4 leaves out there.
+# of the compiler, and its module with the main actor, which Swift 6.4 leaves out there. It also makes the module `Synchronization` with `Mutex`,
+# which the toolchain has only for the rest of the platform.
 # Usage: Tools/runtime.sh <swiftc> <directory>. Prints that directory: the module and `libswift_Concurrency.a` are in it. It takes a minute, once.
 set -e
 swiftc=$1 out=$2
 export SDKROOT=${SDKROOT:-$(xcrun --show-sdk-path)}
 version=$($swiftc --version 2> /dev/null | grep -o 'swift-[0-9.]*-RELEASE' | head -1)
 if [[ -z $version ]]; then print -u2 "No sources are known for this compiler."; exit 1; fi
-if [[ -f $out/libswift_Concurrency.a && $(cat $out/version 2> /dev/null) == $version-2 ]]; then print $out; exit 0; fi
+if [[ -f $out/libswift_Concurrency.a && $(cat $out/version 2> /dev/null) == $version-3 ]]; then print $out; exit 0; fi
 mkdir -p $out/o
 s=$out/swift
 rm -rf $s
 git clone --quiet --depth 1 --branch $version --filter=blob:none --sparse -c advice.detachedHead=false https://github.com/swiftlang/swift.git $s >&2
-git -C $s sparse-checkout set stdlib/public/{Concurrency,CompatibilityOverride,SwiftShims,runtime} stdlib/include include/swift lib/Threading utils >&2
+git -C $s sparse-checkout set stdlib/public/{Concurrency,Synchronization,CompatibilityOverride,SwiftShims,runtime} stdlib/include include/swift lib/Threading utils >&2
 c=$s/stdlib/public/Concurrency
 
 # The library.
@@ -42,6 +43,13 @@ for f in Embedded Lifetimes AllowUnsafeAttribute IsolatedAny Extern SuppressedAs
 grep -v '^#\|^$' $s/utils/availability-macros.def | while read -r line; do flags+=(-Xfrontend -define-availability -Xfrontend $line); done
 $swiftc $flags -I InternalShims -module-name _Concurrency -module-link-name swift_Concurrency -Xfrontend -emit-empty-object-file \
     -emit-module -emit-module-path $out/_Concurrency.swiftmodule $sources >&2
-print $version-2 > $out/version
+
+# Atomics and locks. All of it is compiled into whatever uses it.
+cd $s/stdlib/public/Synchronization
+sources=(Cell.swift Atomics/*.swift Mutex/{Mutex,DarwinImpl}.swift)
+for g in Atomics/*.swift.gyb; do python3 $s/utils/gyb.py --line-directive '' -DCMAKE_SIZEOF_VOID_P=8 $g > ${g%.gyb}; sources+=(${g%.gyb}); done
+$swiftc ${flags:#-parse-stdlib} -enable-experimental-feature RawLayout -enable-experimental-feature StaticExclusiveOnly -enable-experimental-feature BackDeployFrozenValueTypes -enable-builtin-module -module-name Synchronization -Xfrontend -emit-empty-object-file \
+    -emit-module -emit-module-path $out/Synchronization.swiftmodule $sources >&2
+print $version-3 > $out/version
 rm -rf $s $out/o
 print $out
