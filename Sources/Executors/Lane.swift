@@ -15,6 +15,8 @@ final class Lane: Sendable {
     private let started = Atomic<Int>(0), asleep = Atomic<UInt32>(0)
     /// How many look for something to do. As long as there is one, nobody has to be woken for a new job.
     private let looking = Atomic<Int>(0)
+    /// How many of them do so for a while. If all did, the system would find no free core for a thread that has something to do.
+    private let patient: Int
     /// How many jobs are in the queues.
     private let waiting = Atomic<Int>(0), waitingUrgent = Atomic<Int>(0)
     let wakes = Atomic<Int>(0)
@@ -22,7 +24,7 @@ final class Lane: Sendable {
     init(first: Int, count: Int, queue: Int32, urgent: Int32?, qos: UInt32) {
         self.first = first; self.queue = queue; self.urgent = urgent; self.qos = qos
         workers = (0..<count).map { _ in Worker() }
-        limit = Atomic(count)
+        limit = Atomic(count); patient = max(count / 3, 1)
     }
 
     // MARK: Who has a job
@@ -135,9 +137,10 @@ final class Lane: Sendable {
         var seen = InlineArray<32, UInt>(repeating: 0), seed = UInt32(truncatingIfNeeded: me &* 7 &+ 1)
         if !isLooking { looking.add(1, ordering: .sequentiallyConsistent) }
         while true {
+            // About twenty microseconds, in which most of what is waited for has come. If there are enough who wait, it looks only once.
+            let most = looking.load(ordering: .relaxed) > patient ? 1 : 600
             var pauses = 0
-            // About twenty microseconds, in which most of what is waited for has come.
-            while pauses < 600 {
+            while pauses < most {
                 var job = takeSome(w)
                 if job == 0, let urgent, waitingUrgent.load(ordering: .relaxed) > 0 { job = take(urgent, waitingUrgent) }
                 if job == 0, pauses & 63 == 0 { job = Scheduler.takeDue() }

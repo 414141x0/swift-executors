@@ -19,7 +19,7 @@ Embedded Swift comes with a concurrency library that was built without threads. 
 
 - Each worker has a ring of jobs, and a place for the one that was made last, which it does next. Who has nothing to do takes half of what somebody else has. All of that are atomics, without a lock.
 - What is in the place for the next job is only taken by others if it is still there a few microseconds later. So two actors that call each other stay on one core, and a child whose parent goes on working doesn't have to wait for it.
-- One worker at most is woken for a new job, and none if somebody is looking already. Who finds something calls the next one. After about 20 µs without a job a worker sleeps, and an idle program uses no time at all.
+- One worker at most is woken for a new job, and none if somebody is looking already. Who finds something calls the next one. After about 20 µs without a job a worker sleeps, and an idle program uses no time at all. No more than a third of them look at the same time: if all did, the system would find no free core for a thread that has something to do.
 - Tasks up to `.utility` have threads of their own, which the system mostly puts on slower cores. What is more urgent than `.high` goes first.
 
 ## How fast it is
@@ -36,6 +36,8 @@ On an M4 Pro with 12 cores, against the system's own executor. `swift run -c rel
 | A million empty tasks in one group | 560 ms | 446 ms |
 
 In the last one, workers mostly wait for the lock of the group, which is a part of Swift's runtime. With `Executors.limit = 2` it takes 364 ms.
+
+Loops over many numbers are faster still with [swift-parallel](https://github.com/414141x0/swift-parallel), which makes no task for each.
 
 ## What it doesn't do
 
