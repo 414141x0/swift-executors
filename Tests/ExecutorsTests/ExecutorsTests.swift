@@ -61,6 +61,28 @@ import Testing
         await withDiscardingTaskGroup { g in for _ in 0..<100 { g.addTask { for _ in 0..<500 { await s.add() } } } }
         #expect(await s.n == 50_000)
     }
+    @Test func `sleep says whether it was the whole time`() async {
+        let begin = Executors.monotonicNanoseconds, whole = await Executors.sleep(nanoseconds: 20_000_000)
+        #expect(whole && Executors.monotonicNanoseconds - begin >= 20_000_000)
+        let long = Task { await Executors.sleep(seconds: 60) }
+        long.cancel()
+        #expect(await !long.value)
+        #expect(await Executors.sleep(seconds: -1))
+    }
+    @Test func `each worker has its own, and makes it once`() async {
+        let made = Atomic(0), desk = WorkerCheckout { made.wrappingAdd(1, ordering: .relaxed); return [Int](repeating: 0, count: 1) }
+        await withDiscardingTaskGroup { g in for _ in 0..<2_000 { g.addTask { desk.withResource { $0[0] += 1 } } } }
+        var sum = 0
+        desk.forEach { sum += $0[0] }
+        let n = made.load(ordering: .relaxed)
+        #expect(sum == 2_000 && n <= Executors.totalCores)
+        // Inside of another use, and on a thread that is no worker's, there is another one for once.
+        let inner = await Task { desk.withResource { a in a[0] = 100; return desk.withResource { $0[0] } } }.value
+        #expect(inner == 0)
+        struct Oh: Error {}
+        #expect(throws: Oh.self) { try desk.withResource { _ throws(Oh) in throw Oh() } }
+        #expect(Executors.fastCores >= 1 && Executors.fastCores <= Executors.totalCores)
+    }
     /// Who has nothing to do doesn't use any time.
     @Test func `workers sleep`() async throws {
         _ = await tree(15)

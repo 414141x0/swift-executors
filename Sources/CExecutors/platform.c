@@ -65,7 +65,7 @@ exec_cores exec_count_cores(void) {
 // MARK: Jobs
 
 /// The beginning of what the runtime calls a job. The two words are for whoever schedules it.
-typedef struct job { void *object[2]; struct job *next; uint64_t time; uint32_t flags; } job;
+typedef struct job { void *object[2]; struct job *next; void *unused; uint32_t flags; } job;
 
 uint8_t exec_priority(exec_job j) { return ((job *)j)->flags >> 8 & 255; }
 
@@ -86,28 +86,3 @@ exec_job exec_take(int32_t queue) {
     os_unfair_lock_unlock(&queues[queue].lock);
     return (exec_job)j;
 }
-
-static os_unfair_lock laterLock = OS_UNFAIR_LOCK_INIT;
-static job *later;
-/// Only written with the lock.
-static _Atomic uint64_t nextDue = UINT64_MAX;
-
-void exec_put_later(exec_job n, uint64_t time) {
-    job *j = (job *)n, **at = &later;
-    j->time = time;
-    os_unfair_lock_lock(&laterLock);
-    while (*at && (*at)->time <= time) at = &(*at)->next;
-    j->next = *at;
-    *at = j;
-    atomic_store(&nextDue, later->time);
-    os_unfair_lock_unlock(&laterLock);
-}
-exec_job exec_take_due(uint64_t now) {
-    job *j = NULL;
-    os_unfair_lock_lock(&laterLock);
-    if (later && later->time <= now) { j = later; later = j->next; }
-    atomic_store(&nextDue, later ? later->time : UINT64_MAX);
-    os_unfair_lock_unlock(&laterLock);
-    return (exec_job)j;
-}
-uint64_t exec_next_due(void) { return atomic_load(&nextDue); }

@@ -31,6 +31,11 @@ public enum Executors {
     }
     /// Which worker this is, or `nil` on other threads. It may be another one after each `await`.
     public static var worker: Int? { let me = exec_me(); return me < 0 ? nil : Int(me) }
+    /// How many cores there are, and how many of them are fast.
+    public static var totalCores: Int { Int(Scheduler.cores.all) }
+    public static var fastCores: Int { Int(Scheduler.cores.fast) }
+    /// Nanoseconds of a clock that never goes back. In Embedded Swift the standard library has none.
+    public static var monotonicNanoseconds: UInt64 { exec_now() }
 
     /// What the workers have done so far.
     public struct Counts: Sendable {

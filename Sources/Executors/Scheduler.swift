@@ -12,10 +12,10 @@ enum Scheduler {
 
     /// A job whose time has come, or 0.
     static func takeDue() -> UInt {
-        let due = exec_next_due()
+        let due = Timers.nextDue
         if due == .max { return 0 }
         let now = exec_now()
-        return due > now ? 0 : exec_take_due(now)
+        return due > now ? 0 : Timers.take(now)
     }
     static func enqueue(_ job: UInt) {
         let me = Int(exec_me())
@@ -23,10 +23,7 @@ enum Scheduler {
         if 1...17 ~= exec_priority(job) { slow.enqueue(job, me - 32) } else { fast.enqueue(job, me) }
     }
     static func enqueue(_ job: UInt, after delay: UInt64) {
-        let now = exec_now(), time = now.addingReportingOverflow(delay)
-        exec_put_later(job, time.overflow ? .max - 1 : time.partialValue)
-        // Whoever sleeps has to know for how long.
-        fast.callForTime()
+        Timers.add(job, after: delay)
     }
 }
 

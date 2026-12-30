@@ -9,8 +9,9 @@ final class Worker: Sendable {
     private static var size: UInt32 { 256 }
     /// The job that was made last. It mostly goes on with what the worker has at hand, so it is done next.
     let next = Atomic<UInt>(0)
+    // What others change is on cache lines of its own, which are 128 bytes long.
     // Those before it, first come, first served. Only the worker itself adds some; anybody may take the first.
-    private let end = Atomic<UInt32>(0), gap = InlineArray<14, UInt64>(repeating: 0), start = Atomic<UInt32>(0), gap2 = InlineArray<15, UInt64>(repeating: 0)
+    private let end = Atomic<UInt32>(0), gap = InlineArray<16, UInt64>(repeating: 0), start = Atomic<UInt32>(0), gap2 = InlineArray<16, UInt64>(repeating: 0)
     private let ring = InlineArray<256, Atomic<UInt>> { _ in Atomic(0) }
     /// How many jobs it has done, and how many of them were others'.
     let done = Atomic<Int>(0), stolen = Atomic<Int>(0)

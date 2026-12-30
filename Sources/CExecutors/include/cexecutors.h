@@ -22,12 +22,6 @@ void exec_run(exec_job job);
 void exec_put(int32_t queue, exec_job job);
 /// Takes the job that has waited longest, or 0.
 exec_job exec_take(int32_t queue);
-/// Lets a job wait until a time.
-void exec_put_later(exec_job job, uint64_t time);
-/// Takes a job whose time has come, or 0.
-exec_job exec_take_due(uint64_t now);
-/// When the next one is due, or the largest number.
-uint64_t exec_next_due(void);
 
 // MARK: Threads
 
