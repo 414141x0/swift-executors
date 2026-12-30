@@ -1,5 +1,5 @@
-@testable import Executors
-import Sync
+import Executors
+import Synchronization
 import Testing
 
 @Suite(.serialized) struct ExecutorsTests {
@@ -61,6 +61,28 @@ import Testing
         await withDiscardingTaskGroup { g in for _ in 0..<100 { g.addTask { for _ in 0..<500 { await s.add() } } } }
         #expect(await s.n == 50_000)
     }
+    @Test func `sleep says whether it was the whole time`() async {
+        let begin = Executors.monotonicNanoseconds, whole = await Executors.sleep(nanoseconds: 20_000_000)
+        #expect(whole && Executors.monotonicNanoseconds - begin >= 20_000_000)
+        let long = Task { await Executors.sleep(seconds: 60) }
+        long.cancel()
+        #expect(await !long.value)
+        #expect(await Executors.sleep(seconds: -1))
+    }
+    @Test func `each worker has its own, and makes it once`() async {
+        let made = Atomic(0), desk = WorkerCheckout { made.wrappingAdd(1, ordering: .relaxed); return [Int](repeating: 0, count: 1) }
+        await withDiscardingTaskGroup { g in for _ in 0..<2_000 { g.addTask { desk.withResource { $0[0] += 1 } } } }
+        var sum = 0
+        desk.forEach { sum += $0[0] }
+        let n = made.load(ordering: .relaxed)
+        #expect(sum == 2_000 && n <= Executors.totalCores)
+        // Inside of another use, and on a thread that is no worker's, there is another one for once.
+        let inner = await Task { desk.withResource { a in a[0] = 100; return desk.withResource { $0[0] } } }.value
+        #expect(inner == 0)
+        struct Oh: Error {}
+        #expect(throws: Oh.self) { try desk.withResource { _ throws(Oh) in throw Oh() } }
+        #expect(Executors.fastCores >= 1 && Executors.fastCores <= Executors.totalCores)
+    }
     /// Who has nothing to do doesn't use any time.
     @Test func `workers sleep`() async throws {
         _ = await tree(15)
@@ -68,79 +90,5 @@ import Testing
         let before = Executors.counts.wakes
         try await Task.sleep(for: .milliseconds(300))
         #expect(Executors.counts.wakes - before < 20)
-    }
-    @Test func `sleep completes and respects cancellation`() async {
-        let t0 = Executors.monotonicNanoseconds
-        let finished = await Executors.sleep(nanoseconds: 25_000_000)
-        let elapsed = Executors.monotonicNanoseconds &- t0
-        #expect(finished && elapsed >= 20_000_000)
-
-        let task = Task { await Executors.sleep(seconds: 5.0) }
-        _ = await Executors.sleep(nanoseconds: 10_000_000)
-        task.cancel()
-        let wasCompleted = await task.value
-        #expect(!wasCompleted)
-    }
-    @Test func `timer queue fires deadlines in order and cancels cleanly`() async {
-        let order = Mutex<[Int]>([])
-        await withDiscardingTaskGroup { g in
-            g.addTask {
-                let ok = await TimerQueue.sleep(nanoseconds: 45_000_000)
-                if ok { order.withLock { $0.append(2) } }
-            }
-            g.addTask {
-                let ok = await TimerQueue.sleep(nanoseconds: 15_000_000)
-                if ok { order.withLock { $0.append(1) } }
-            }
-        }
-        #expect(order.withLock { $0 } == [1, 2])
-
-        let cancelled = Task { await TimerQueue.sleep(nanoseconds: 5_000_000_000) }
-        _ = await TimerQueue.sleep(nanoseconds: 10_000_000)
-        cancelled.cancel()
-        #expect(await cancelled.value == false)
-    }
-    @Test func `worker checkout isolates workers lazily, handles reentrancy, and aggregates`() async {
-        struct UniqueCounter: ~Copyable {
-            var count: Int = 0
-        }
-        let created = Atomic(0)
-        let desk = WorkerCheckout {
-            created.wrappingAdd(1, ordering: .relaxed)
-            return UniqueCounter()
-        }
-        // Lazy: zero instances created before first checkout.
-        #expect(created.load(ordering: .relaxed) == 0)
-
-        await withDiscardingTaskGroup { g in
-            for _ in 0..<16 {
-                g.addTask {
-                    for _ in 0..<500 {
-                        desk.withResource { $0.count &+= 1 }
-                    }
-                }
-            }
-        }
-
-        // Only workers that actually ran were initialized (strictly <= worker count, not 64 on <=16 core machines).
-        let usedSlots = created.load(ordering: .relaxed)
-        #expect(usedSlots >= 1 && usedSlots <= Executors.totalCores + 16)
-
-        // Aggregate across all initialized slots.
-        var total = 0
-        desk.forEach { total &+= $0.count }
-        #expect(total == 16 * 500)
-
-        // Re-entrant checkout on the same worker never deadlocks (uses transparent fallback).
-        let nested = await Task {
-            desk.withResource { outer -> Int in
-                outer.count &+= 1
-                return desk.withResource { inner -> Int in
-                    inner.count &+= 7
-                    return inner.count
-                }
-            }
-        }.value
-        #expect(nested == 7)
     }
 }

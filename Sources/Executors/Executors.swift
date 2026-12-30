@@ -2,7 +2,7 @@
 // What a program sees.
 
 import CExecutors
-import Sync
+import Synchronization
 
 /// Runs Swift's tasks and actors on threads of its own, instead of on those of the system.
 ///
@@ -31,12 +31,11 @@ public enum Executors {
     }
     /// Which worker this is, or `nil` on other threads. It may be another one after each `await`.
     public static var worker: Int? { let me = exec_me(); return me < 0 ? nil : Int(me) }
-    /// Monotonic nanoseconds from the executor's clock (available in pure Embedded Swift).
+    /// How many cores there are, and how many of them are fast.
+    public static var totalCores: Int { Int(Scheduler.cores.all) }
+    public static var fastCores: Int { Int(Scheduler.cores.fast) }
+    /// Nanoseconds of a clock that never goes back. In Embedded Swift the standard library has none.
     public static var monotonicNanoseconds: UInt64 { exec_now() }
-    /// Number of performance (fast) CPU cores on this machine.
-    public static let fastCores: Int = Int(exec_count_cores().fast)
-    /// Total logical CPU cores on this machine.
-    public static let totalCores: Int = Int(exec_count_cores().all)
 
     /// What the workers have done so far.
     public struct Counts: Sendable {
@@ -49,6 +48,6 @@ public enum Executors {
         let all = Scheduler.fast.workers + Scheduler.slow.workers
         return Counts(
             done: all.map { $0.done.load(ordering: .relaxed) }, stolen: all.reduce(0) { $0 + $1.stolen.load(ordering: .relaxed) },
-            wakes: Scheduler.fast.wakes + Scheduler.slow.wakes)
+            wakes: Scheduler.fast.wakes.load(ordering: .relaxed) + Scheduler.slow.wakes.load(ordering: .relaxed))
     }
 }

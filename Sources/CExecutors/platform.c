@@ -65,80 +65,24 @@ exec_cores exec_count_cores(void) {
 // MARK: Jobs
 
 /// The beginning of what the runtime calls a job. The two words are for whoever schedules it.
-typedef struct job { void *object[2]; struct job *next; uint64_t time; uint32_t flags; } job;
+typedef struct job { void *object[2]; struct job *next; void *unused; uint32_t flags; } job;
 
 uint8_t exec_priority(exec_job j) { return ((job *)j)->flags >> 8 & 255; }
 
-/// Depth-gated adaptive unfair lock:
-/// - Fast path: uncontended `os_unfair_lock_trylock` (zero waiter-counter touch).
-/// - Light contention (<= 1 spinner already waiting): `OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN`
-///   avoids kernel `ulock_wait` overhead when the owner is actively on-core (~1.4–1.7x faster).
-/// - Heavy contention (> 1 waiter): plain `os_unfair_lock_lock` skips spinning and parks
-///   immediately in XNU with full kernel Priority Inheritance, preventing 8-core cache-line collapse.
-typedef struct {
-    os_unfair_lock lock;
-    _Atomic uint32_t waiters;
-} exec_gated_lock;
-
-static inline void exec_gated_lock_acquire(exec_gated_lock *g) {
-    if (__builtin_expect(os_unfair_lock_trylock(&g->lock), 1)) return;
-    uint32_t w = atomic_fetch_add_explicit(&g->waiters, 1, memory_order_relaxed);
-    os_unfair_lock_lock_with_flags(&g->lock, w == 0 ? OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN : OS_UNFAIR_LOCK_FLAG_NONE);
-    atomic_fetch_sub_explicit(&g->waiters, 1, memory_order_relaxed);
-}
-
-static inline void exec_gated_lock_release(exec_gated_lock *g) {
-    os_unfair_lock_unlock(&g->lock);
-}
-
-static struct { _Alignas(128) exec_gated_lock lock; job *first, *last; } queues[exec_queues];
+static struct { _Alignas(128) os_unfair_lock lock; job *first, *last; } queues[exec_queues];
 
 void exec_put(int32_t queue, exec_job n) {
     job *j = (job *)n;
     j->next = NULL;
-    exec_gated_lock_acquire(&queues[queue].lock);
+    os_unfair_lock_lock(&queues[queue].lock);
     if (queues[queue].last) queues[queue].last->next = j; else queues[queue].first = j;
     queues[queue].last = j;
-    exec_gated_lock_release(&queues[queue].lock);
+    os_unfair_lock_unlock(&queues[queue].lock);
 }
 exec_job exec_take(int32_t queue) {
-    exec_gated_lock_acquire(&queues[queue].lock);
+    os_unfair_lock_lock(&queues[queue].lock);
     job *j = queues[queue].first;
     if (j && !(queues[queue].first = j->next)) queues[queue].last = NULL;
-    exec_gated_lock_release(&queues[queue].lock);
+    os_unfair_lock_unlock(&queues[queue].lock);
     return (exec_job)j;
-}
-
-static exec_gated_lock laterLock = { OS_UNFAIR_LOCK_INIT, 0 };
-static job *later;
-/// Only written with the lock.
-static _Atomic uint64_t nextDue = UINT64_MAX;
-/// Earliest deadline managed by Swift's `TimerQueue` (`Executors.sleep`), or `UINT64_MAX` if none.
-static _Atomic uint64_t swiftNextDue = UINT64_MAX;
-
-void exec_put_later(exec_job n, uint64_t time) {
-    job *j = (job *)n, **at = &later;
-    j->time = time;
-    exec_gated_lock_acquire(&laterLock);
-    while (*at && (*at)->time <= time) at = &(*at)->next;
-    j->next = *at;
-    *at = j;
-    atomic_store_explicit(&nextDue, later->time, memory_order_release);
-    exec_gated_lock_release(&laterLock);
-}
-exec_job exec_take_due(uint64_t now) {
-    job *j = NULL;
-    exec_gated_lock_acquire(&laterLock);
-    if (later && later->time <= now) { j = later; later = j->next; }
-    atomic_store_explicit(&nextDue, later ? later->time : UINT64_MAX, memory_order_release);
-    exec_gated_lock_release(&laterLock);
-    return (exec_job)j;
-}
-void exec_set_timer_due(uint64_t time) {
-    atomic_store_explicit(&swiftNextDue, time, memory_order_release);
-}
-uint64_t exec_next_due(void) {
-    uint64_t a = atomic_load_explicit(&nextDue, memory_order_acquire);
-    uint64_t b = atomic_load_explicit(&swiftNextDue, memory_order_acquire);
-    return a < b ? a : b;
 }
