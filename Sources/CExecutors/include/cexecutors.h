@@ -28,6 +28,8 @@ void exec_put_later(exec_job job, uint64_t time);
 exec_job exec_take_due(uint64_t now);
 /// When the next one is due, or the largest number.
 uint64_t exec_next_due(void);
+/// Publishes the earliest deadline of Swift-managed `Executors.sleep` timers (or `UINT64_MAX` if none).
+void exec_set_timer_due(uint64_t time);
 
 // MARK: Threads
 

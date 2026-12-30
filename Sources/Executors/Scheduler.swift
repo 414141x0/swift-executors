@@ -10,12 +10,14 @@ enum Scheduler {
     static let fast = Lane(first: 0, count: min(Int(cores.all), 32), queue: 1, urgent: 0, qos: 0x19)
     static let slow = Lane(first: 32, count: min(max(Int(cores.all - cores.fast), 2), 31), queue: 2, urgent: nil, qos: 0x11)
 
-    /// A job whose time has come, or 0.
+    /// A job whose time has come, or 0. Also fires any expired `Executors.sleep` timers.
     static func takeDue() -> UInt {
         let due = exec_next_due()
         if due == .max { return 0 }
         let now = exec_now()
-        return due > now ? 0 : exec_take_due(now)
+        if due > now { return 0 }
+        TimerQueue.fireDue(now: now)
+        return exec_take_due(now)
     }
     static func enqueue(_ job: UInt) {
         let me = Int(exec_me())

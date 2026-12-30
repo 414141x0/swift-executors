@@ -2,7 +2,7 @@
 // What a program sees.
 
 import CExecutors
-import Synchronization
+import Sync
 
 /// Runs Swift's tasks and actors on threads of its own, instead of on those of the system.
 ///
@@ -49,6 +49,6 @@ public enum Executors {
         let all = Scheduler.fast.workers + Scheduler.slow.workers
         return Counts(
             done: all.map { $0.done.load(ordering: .relaxed) }, stolen: all.reduce(0) { $0 + $1.stolen.load(ordering: .relaxed) },
-            wakes: Scheduler.fast.wakes.load(ordering: .relaxed) + Scheduler.slow.wakes.load(ordering: .relaxed))
+            wakes: Scheduler.fast.wakes + Scheduler.slow.wakes)
     }
 }
