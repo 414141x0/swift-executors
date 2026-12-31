@@ -36,6 +36,8 @@ final class Inbox: Sendable {
     }
     func removeAll() { for source in sources { remove(source) } }
 
+    func takePending() -> [SystemEvents.Event] { state.withLock { s in let all = s.pending; s.pending = []; return all } }
+
     /// Something has happened.
     func tell(_ event: SystemEvents.Event) {
         let isOver = if case .exit = event.source { true } else { !event.changes.isDisjoint(with: .gone) }

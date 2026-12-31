@@ -40,6 +40,10 @@ import Testing
         #expect(await next(events)?.value == 3)
         // Everybody who wants to know is told.
         #expect(await next(other)?.value == 3)
+        #expect(events.takePending().isEmpty && events.add(.signal(SIGUSR2)))
+        for s in [SIGUSR2, SIGUSR1, SIGUSR2] { kill(getpid(), s); usleep(20_000) }
+        #expect(events.takePending().map { $0.value } == [2, 1] && events.takePending().isEmpty)
+        #expect(await next(other)?.value == 1)
         async let later = next(events)
         try await Task.sleep(for: .milliseconds(20))
         kill(getpid(), SIGUSR1)

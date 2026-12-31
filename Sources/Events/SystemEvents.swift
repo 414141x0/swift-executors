@@ -82,6 +82,8 @@ public final class SystemEvents: AsyncSequence, Sendable {
 
     /// Waits for one event. Returns `nil` if the task is cancelled.
     public func next() async -> Event? { await inbox.next() }
+    /// All that has happened already and nobody has asked for, without waiting. For whoever looks at everything anyway, however much of it has changed.
+    @discardableResult public func takePending() -> [Event] { inbox.takePending() }
     /// Waits for something to happen once. Returns `nil` if it isn't there, or if the task is cancelled.
     ///
     ///     let status = await SystemEvents.first(of: .exit(of: process))?.value
