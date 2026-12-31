@@ -1,7 +1,9 @@
 // What only a program in Embedded Swift can show: that its tasks run on all cores, wait for their time, and that the main actor is one at a time.
 import _Concurrency
+import Darwin
+import Events
 import Executors
-import Synchronization
+import Sync
 
 @concurrent func tree(_ n: Int) async -> Int {
     if n < 2 { return n }
@@ -59,6 +61,12 @@ let isDone = Atomic(false)
             for await whole in g { precondition(!whole) }
         }
         precondition(Executors.monotonicNanoseconds - begin < 2_000_000_000)
+        // What the kernel tells about gets here, too.
+        let events = SystemEvents()
+        precondition(events.add(.signal(SIGUSR1)) && events.add(.file("/")) && !events.add(.file("/not there")))
+        kill(getpid(), SIGUSR1)
+        let event = await events.next()
+        precondition(event?.source == .signal(SIGUSR1) && event?.value == 1)
         let used = Executors.counts.done.count { $0 > 0 }
         precondition(used > 1, "Only one worker did everything")
         print("Embedded: right, with \(used) workers")

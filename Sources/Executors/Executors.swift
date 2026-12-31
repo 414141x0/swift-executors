@@ -2,7 +2,7 @@
 // What a program sees.
 
 import CExecutors
-import Synchronization
+import Sync
 
 /// Runs Swift's tasks and actors on threads of its own, instead of on those of the system.
 ///

@@ -6,6 +6,7 @@
 #include <os/os_sync_wait_on_address.h>
 #include <pthread.h>
 #include <pthread/qos.h>
+#include <ptrcheck.h>
 #include <stdatomic.h>
 #include <sys/sysctl.h>
 #include <time.h>
@@ -25,7 +26,7 @@ static void *run(void *number) {
     return NULL;
 }
 bool exec_start(int32_t number, uint32_t qos) {
-    pthread_t t;
+    pthread_t __single t;
     pthread_attr_t a;
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
@@ -67,12 +68,12 @@ exec_cores exec_count_cores(void) {
 /// The beginning of what the runtime calls a job. The two words are for whoever schedules it.
 typedef struct job { void *object[2]; struct job *next; void *unused; uint32_t flags; } job;
 
-uint8_t exec_priority(exec_job j) { return ((job *)j)->flags >> 8 & 255; }
+uint8_t exec_priority(exec_job j) { return __unsafe_forge_single(job *, j)->flags >> 8 & 255; }
 
 static struct { _Alignas(128) os_unfair_lock lock; job *first, *last; } queues[exec_queues];
 
 void exec_put(int32_t queue, exec_job n) {
-    job *j = (job *)n;
+    job *__single j = __unsafe_forge_single(job *, n);
     j->next = NULL;
     os_unfair_lock_lock(&queues[queue].lock);
     if (queues[queue].last) queues[queue].last->next = j; else queues[queue].first = j;

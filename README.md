@@ -15,11 +15,30 @@ let room = WorkerCheckout { [UInt8](repeating: 0, count: 65_536) }
 room.withResource { decode(tile, in: &$0) }
 ```
 
+## What happens outside of the program
+
+The module `Events` tells when files change, signals come, processes end, or something can be read. It is what one needs from Dispatch's sources, as an `AsyncSequence`:
+
+```swift
+import Events
+
+let events = SystemEvents()
+events.add(.file("/Library/Fonts"))
+events.add(.signal(SIGHUP))
+for await event in events {                 // nothing runs until something happens
+    print(event.source, event.changes)
+}
+
+let status = await SystemEvents.first(of: .exit(of: process))?.value
+```
+
+What happens while nobody asks is kept once for each source: changes come together, and signals are counted. So nothing is lost, and nothing piles up. It works with or without `Executors`, and in Embedded Swift.
+
 ## Embedded Swift with all cores
 
 In Swift 6.4, Embedded Swift comes with a concurrency library that was built without threads. Whatever is written to run in parallel runs one after the other there, and with threads of one's own it crashes, as all of them share one "current task".
 
-`Tools/runtime.sh` builds that library once more, with threads, from the sources of the very version of the compiler. With this package linked in place of `libswift_ConcurrencyDefaultExecutor.a`, tasks run on all cores, `Task.sleep` waits without a thread, and the main actor belongs to the main thread. No call is needed for that. `Mutex`, which the toolchain leaves out of `Synchronization` there, is back as well. `Tools/audit.sh` shows how to compile and link such a program, and runs one.
+`Tools/runtime.sh` builds that library once more, with threads, from the sources of the very version of the compiler. With this package linked in place of `libswift_ConcurrencyDefaultExecutor.a`, tasks run on all cores, `Task.sleep` waits without a thread, and the main actor belongs to the main thread. No call is needed for that. `Mutex`, which the toolchain leaves out of `Synchronization` there, is back as well; this package itself takes its atomics and locks from [swift-sync](https://github.com/414141x0/swift-sync). `Tools/audit.sh` shows how to compile and link such a program, and runs one.
 
 From Swift 6.5 on, the toolchain has such a library itself: link its `libswift_Concurrency.a` and `libswiftEmbeddedPlatformMultiThreadedDarwin.a` with this package. It has no main actor and no `Task.sleep`, though, so programs that need the main actor there still want `Tools/runtime.sh`. The audit tries whichever the compiler has.
 
@@ -55,6 +74,6 @@ Loops over many numbers are faster still with [swift-parallel](https://github.co
 - It is for Apple's systems. Others need another `platform.c`.
 - `Tools/runtime.sh` works for released versions of Swift from 6.4 on, for macOS on ARM.
 
-There is no unsafe Swift in it. What pointers there are, to Swift's own jobs, stay in 200 lines of C.
+There is no unsafe Swift in it. What pointers there are, to Swift's own jobs, stay in 250 lines of C, which `Tools/audit.sh` compiles with checks of bounds, cleared memory and signed pointers.
 
 MIT licence.

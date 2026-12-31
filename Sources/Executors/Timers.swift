@@ -2,7 +2,7 @@
 // Jobs and tasks that wait for a time. The workers look here between jobs, and sleep no longer than until the next one is due.
 
 import CExecutors
-import Synchronization
+import Sync
 import _Concurrency
 
 enum Timers {

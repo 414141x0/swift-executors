@@ -4,6 +4,7 @@
 
 #include "cexecutors.h"
 #include <ptrauth.h>
+#include <ptrcheck.h>
 
 #define SWIFT __attribute__((swiftcall))
 typedef struct { void *identity, *witness; } executor;
@@ -13,7 +14,7 @@ extern void exec_enqueue(exec_job job);
 extern void exec_enqueue_later(exec_job job, uint64_t delay);
 
 extern SWIFT void swift_job_run(void *job, executor e);
-void exec_run(exec_job j) { swift_job_run((void *)j, (executor){0, 0}); }
+void exec_run(exec_job j) { swift_job_run(__unsafe_forge_single(void *, j), (executor){0, 0}); }
 
 #ifndef EXEC_EMBEDDED
 
@@ -36,7 +37,7 @@ void exec_install(bool isOurs) { swift_task_enqueueGlobal_hook = isOurs ? enqueu
 /// The main actor belongs to the main thread, which has a queue and a seat of its own.
 static char mainActor;
 enum { main_queue = exec_queues - 1, main_seat = exec_workers - 1 };
-#define MAIN ((executor){&mainActor, (void *)8})
+#define MAIN ((executor){&mainActor, __unsafe_forge_single(void *, 8)})
 
 void exec_install(bool isOurs) { (void)isOurs; }
 
@@ -57,7 +58,7 @@ SWIFT int8_t swift_task_isIsolatingCurrentContextImpl(executor e) { (void)e; ret
 SWIFT __attribute__((noreturn)) void swift_task_asyncMainDrainQueueImpl(void) {
     for (;;) {
         exec_job j = exec_take(main_queue);
-        if (j) swift_job_run((void *)j, MAIN); else exec_park(main_seat, UINT64_MAX);
+        if (j) swift_job_run(__unsafe_forge_single(void *, j), MAIN); else exec_park(main_seat, UINT64_MAX);
     }
 }
 SWIFT void swift_task_donateThreadToGlobalExecutorUntilImpl(bool (*condition)(void *), void *context) {

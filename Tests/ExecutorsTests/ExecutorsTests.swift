@@ -1,5 +1,5 @@
 import Executors
-import Synchronization
+import Sync
 import Testing
 
 @Suite(.serialized) struct ExecutorsTests {

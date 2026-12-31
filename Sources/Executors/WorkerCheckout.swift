@@ -1,7 +1,7 @@
 // Executors/WorkerCheckout.swift
 // Something for each worker, such as room to work in, that isn't made anew for each task.
 
-import Synchronization
+import Sync
 
 /// Lends each worker something of its own, which is made when the worker first needs it, and is there again next time.
 ///
@@ -11,9 +11,8 @@ import Synchronization
 /// Nobody ever waits for it. On other threads than those of workers, and inside of another use by the same worker, there is a new one just for this
 /// once.
 public final class WorkerCheckout<Value: ~Copyable>: Sendable {
-    /// With room before it, so that no two workers write to the same cache line.
-    private struct Place: ~Copyable, Sendable { let gap = InlineArray<16, UInt64>(repeating: 0), value = Mutex<Value?>(nil) }
-    private let places = InlineArray<64, Place> { _ in Place() }
+    /// No two workers write to the same cache line.
+    private let places = InlineArray<64, CacheAligned<Mutex<Value?>>> { _ in CacheAligned(Mutex(nil)) }
     private let make: @Sendable () -> sending Value
 
     public init(_ make: @escaping @Sendable () -> sending Value) { self.make = make }

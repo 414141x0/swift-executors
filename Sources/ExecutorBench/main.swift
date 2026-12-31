@@ -2,7 +2,7 @@
 // How long tasks take on this executor and on that of the system. Usage: ExecutorBench [part of a name] [how many workers]
 
 import Executors
-import Synchronization
+import Sync
 
 func work(_ n: Int) -> UInt64 { var x: UInt64 = 88_172_645_463_325_252; for _ in 0..<n { x ^= x << 13; x ^= x >> 7; x ^= x << 17 }; return x }
 
